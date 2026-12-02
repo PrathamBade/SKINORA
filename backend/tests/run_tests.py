@@ -96,6 +96,7 @@ try:
         test_analyze_with_synthetic_photo,
         test_analyze_invalid_file,
         test_assessments_history,
+        test_cors_origin_parsing,
     )
 except ImportError:
     try:
@@ -108,11 +109,12 @@ except ImportError:
             test_analyze_with_synthetic_photo,
             test_analyze_invalid_file,
             test_assessments_history,
+            test_cors_origin_parsing,
         )
     except ModuleNotFoundError as e:
         api_available = False
         print(f"  [SKIPPED] API endpoint tests ({e.name} not installed in this training environment)")
-        skipped += 8
+        skipped += 9
 
 if api_available:
     api_tests = [
@@ -124,6 +126,7 @@ if api_available:
         ("test_analyze_with_synthetic_photo", test_analyze_with_synthetic_photo),
         ("test_analyze_invalid_file", test_analyze_invalid_file),
         ("test_assessments_history", test_assessments_history),
+        ("test_cors_origin_parsing", test_cors_origin_parsing),
     ]
 
     for name, test_fn in api_tests:

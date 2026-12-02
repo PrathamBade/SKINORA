@@ -5,9 +5,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 try:
-    from Skinora.backend.app.main import app
+    from Skinora.backend.app.main import _parse_allowed_origins, app
 except ImportError:
-    from backend.app.main import app
+    from backend.app.main import _parse_allowed_origins, app
 
 client = TestClient(app)
 
@@ -119,3 +119,33 @@ def test_assessments_history():
     assert resp.status_code == 200
     data = resp.json()
     assert isinstance(data, list)
+
+
+def test_cors_origin_parsing():
+    import os
+
+    prev_origins = os.environ.get("ALLOWED_ORIGINS")
+    prev_regex = os.environ.get("ALLOWED_ORIGIN_REGEX")
+    try:
+        os.environ["ALLOWED_ORIGINS"] = "https://skinora.vercel.app/, https://preview.example.com"
+        os.environ.pop("ALLOWED_ORIGIN_REGEX", None)
+        origins, regex, creds = _parse_allowed_origins()
+        assert "https://skinora.vercel.app" in origins
+        assert "https://preview.example.com" in origins
+        assert "http://localhost:5173" in origins
+        assert creds is True
+        assert regex is None
+
+        os.environ["ALLOWED_ORIGINS"] = "*"
+        origins, regex, creds = _parse_allowed_origins()
+        assert origins == ["*"]
+        assert creds is False
+    finally:
+        if prev_origins is None:
+            os.environ.pop("ALLOWED_ORIGINS", None)
+        else:
+            os.environ["ALLOWED_ORIGINS"] = prev_origins
+        if prev_regex is None:
+            os.environ.pop("ALLOWED_ORIGIN_REGEX", None)
+        else:
+            os.environ["ALLOWED_ORIGIN_REGEX"] = prev_regex

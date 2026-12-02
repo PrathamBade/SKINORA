@@ -1,5 +1,5 @@
 from __future__ import annotations
-import json, sqlite3
+import json, os, sqlite3
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from PIL import Image, ImageStat, UnidentifiedImageError
 from .acne_model import get_latest_evaluation, model_status, predict_acne, _validate_experiment_path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "skinora.db"
+DB_PATH = Path(os.getenv("SKINORA_DB_PATH") or (Path(__file__).resolve().parent.parent / "skinora.db"))
 EXPERIMENTS_DIR = Path(__file__).resolve().parent.parent / "experiments"
 MAX_BYTES = 8 * 1024 * 1024
 
@@ -20,10 +20,33 @@ app = FastAPI(
     version="2.1.0",
 )
 
+_DEFAULT_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+]
+
+
+def _parse_allowed_origins() -> tuple[list[str], Optional[str], bool]:
+    raw = os.getenv("ALLOWED_ORIGINS", "").strip()
+    regex = os.getenv("ALLOWED_ORIGIN_REGEX", "").strip() or None
+    if not raw:
+        return _DEFAULT_ORIGINS, regex, True
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if "*" in origins:
+        return ["*"], None, False
+    combined = list(dict.fromkeys(_DEFAULT_ORIGINS + origins))
+    return combined, regex, True
+
+
+_ALLOWED_ORIGINS, _ALLOWED_ORIGIN_REGEX, _ALLOW_CREDENTIALS = _parse_allowed_origins()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"],
-    allow_credentials=True,
+    allow_origins=_ALLOWED_ORIGINS,
+    allow_origin_regex=_ALLOWED_ORIGIN_REGEX,
+    allow_credentials=_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )

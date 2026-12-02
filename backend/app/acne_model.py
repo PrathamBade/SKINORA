@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -12,7 +14,8 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from torchvision import models, transforms
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-MODEL_PATH = ROOT_DIR / "models" / "acne_resnet50.pth"
+MODEL_PATH = Path(os.getenv("SKINORA_MODEL_PATH") or (ROOT_DIR / "models" / "acne_resnet50.pth"))
+MODEL_URL = os.getenv("ACNE_MODEL_URL", "").strip()
 METRICS_PATH = ROOT_DIR / "models" / "training_metrics.json"
 EXPERIMENTS_DIR = ROOT_DIR / "experiments"
 
@@ -48,17 +51,36 @@ def _validate_experiment_path(experiment_id: str) -> Optional[Path]:
     return candidate
 
 
+def _ensure_model_file() -> Optional[Path]:
+    """Return local checkpoint path, optionally fetching from ACNE_MODEL_URL if absent."""
+    if MODEL_PATH.exists():
+        return MODEL_PATH
+    if not MODEL_URL:
+        return None
+    target = MODEL_PATH
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp_path = target.with_suffix(".pth.download")
+        urllib.request.urlretrieve(MODEL_URL, tmp_path)
+        tmp_path.replace(target)
+        return target
+    except Exception as e:
+        print(f"Failed to download model checkpoint from ACNE_MODEL_URL: {e}")
+        return None
+
+
 def _load_model() -> Optional[Tuple[nn.Module, List[str], Dict[str, Any]]]:
     global _MODEL_CACHE
     if _MODEL_CACHE is not None:
         return _MODEL_CACHE
 
-    if not MODEL_PATH.exists():
+    resolved_path = _ensure_model_file()
+    if resolved_path is None or not resolved_path.exists():
         return None
 
     try:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        checkpoint = torch.load(MODEL_PATH, map_location=device, weights_only=True)
+        checkpoint = torch.load(resolved_path, map_location=device, weights_only=True)
         classes = checkpoint.get("classes", CLASS_NAMES)
         arch = checkpoint.get("architecture", "resnet50").lower()
         state_dict = checkpoint["model_state_dict"]
@@ -101,7 +123,8 @@ def _load_model() -> Optional[Tuple[nn.Module, List[str], Dict[str, Any]]]:
 
 def model_status() -> dict[str, Any]:
     """Return model status and verification metadata."""
-    if not MODEL_PATH.exists():
+    resolved_path = _ensure_model_file()
+    if resolved_path is None or not resolved_path.exists():
         return {
             "available": False,
             "status": "not_trained",

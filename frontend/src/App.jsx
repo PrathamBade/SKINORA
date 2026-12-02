@@ -3,7 +3,7 @@ import "./App.css";
 import CameraCapture from "./components/CameraCapture";
 import ImageCropperModal from "./components/ImageCropperModal";
 
-const API = "http://127.0.0.1:8000";
+const API = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
 const concernsList = [
   "Acne & blemishes",
   "Dark spots / pigmentation",
@@ -80,7 +80,7 @@ export default function App() {
     setEvalLoading(true);
     setEvalData(null);
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 6000);
+    const timeoutId = setTimeout(() => controller.abort(), 30000);
     try {
       let r = await fetch(API + "/api/model-evaluation", { signal: controller.signal });
       clearTimeout(timeoutId);
@@ -95,7 +95,7 @@ export default function App() {
       setEvalData({
         available: false,
         message: isTimeout
-          ? "Request timed out after 6 seconds. Ensure the FastAPI backend server is running at " + API
+          ? "Request timed out after 30 seconds. Ensure the FastAPI backend server is running at " + API
           : "Could not reach the backend. Ensure the FastAPI backend server is running at " + API,
       });
     } finally {
