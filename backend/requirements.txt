@@ -1,9 +1,9 @@
+# Core inference & API runtime dependencies
+# Note: CPU-only torch and torchvision are installed separately in Dockerfile
+# via --index-url https://download.pytorch.org/whl/cpu to avoid multi-GB CUDA wheels.
+# For model training dependencies (datasets, scikit-learn, etc.), see requirements-training.txt.
 fastapi==0.115.12
 uvicorn[standard]==0.34.0
 python-multipart==0.0.20
 Pillow==11.1.0
-torch>=2.5.1
-torchvision>=0.20.1
-datasets>=3.2.0
-scikit-learn>=1.5.2
 numpy>=1.26.4

@@ -1,62 +1,103 @@
-# SKINORA Free Deployment Guide
+# SKINORA Deployment Guide — Google Cloud Run + Firebase Hosting
 
-Recommended **$0** deployment (no credit card required):
-- **Frontend**: **Vercel** (or Cloudflare Pages / Netlify)
-- **Backend**: **Hugging Face Spaces** (Docker SDK, CPU Basic — 2 vCPU, 16 GB RAM free)
+Deploy the **FastAPI + CPU PyTorch (ResNet50)** backend on **Google Cloud Run** and the **React + Vite** frontend on **Firebase Hosting** (or Vercel).
 
 ---
 
-## 1. Host the Model Checkpoint (`acne_resnet50.pth`)
+## Prerequisites
 
-`backend/models/acne_resnet50.pth` (~90 MB) is excluded from Git by `.gitignore`. You have two options:
-
-- **Option A (Recommended): Upload to a Hugging Face Model repo**
-  1. Create a public (or private) Hugging Face Model repository (e.g., `<your-hf-user>/skinora-acne-resnet50`).
-  2. Upload `backend/models/acne_resnet50.pth`.
-  3. Copy its direct download URL:
-     `https://huggingface.co/<your-hf-user>/skinora-acne-resnet50/resolve/main/acne_resnet50.pth`
-  4. You will set this as `ACNE_MODEL_URL` in your Space environment variables.
-
-- **Option B: Upload directly into your Hugging Face Space** via Git LFS (`backend/models/acne_resnet50.pth`).
-
----
-
-## 2. Deploy the Backend to Hugging Face Spaces (Free)
-
-1. Go to [huggingface.co/spaces](https://huggingface.co/spaces) → **Create new Space**.
-2. Choose:
-   - **Space SDK**: `Docker` (Blank)
-   - **Space Hardware**: `CPU basic · 2 vCPU · 16 GB · FREE`
-3. Clone the Space locally and copy the backend deployment files into it (PowerShell):
-   ```powershell
-   git clone https://huggingface.co/spaces/<your-hf-user>/<space-name> hf-space
-   Copy-Item backend hf-space\backend -Recurse
-   Copy-Item backend\Dockerfile hf-space\Dockerfile
-   Copy-Item .dockerignore hf-space\.dockerignore
-   cd hf-space
-   git add .
-   git commit -m "Deploy Skinora backend"
-   git push
+1. Install and initialize the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and [Firebase CLI](https://firebase.google.com/docs/cli) (`npm i -g firebase-tools`).
+2. Authenticate and set your project:
+   ```bash
+   gcloud auth login
+   gcloud config set project YOUR_GCP_PROJECT_ID
+   gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
    ```
-   *(Make sure `hf-space\README.md` keeps its top YAML frontmatter with `sdk: docker` and `app_port: 7860`.)*
-4. Under Space **Settings → Variables and secrets**, configure:
-   - `ACNE_MODEL_URL` = `https://huggingface.co/<your-hf-user>/skinora-acne-resnet50/resolve/main/acne_resnet50.pth`
-   - `ALLOWED_ORIGINS` = `https://<your-vercel-app>.vercel.app`
-   - *(Optional, to also allow Vercel preview URLs)* `ALLOWED_ORIGIN_REGEX` = `https://.*\.vercel\.app`
-5. Once running, verify `https://<your-hf-user>-<space-name>.hf.space/api/health`.
+3. Ensure `backend/models/acne_resnet50.pth` (~90 MB) exists locally before running `--source .` (both `backend/.dockerignore` and `backend/.gcloudignore` keep this checkpoint while excluding unused experiment `.pth` files).
 
 ---
 
-## 3. Deploy the Frontend to Vercel (Free)
+## 1. Deploy Backend to Google Cloud Run
 
-1. Import `PrathamBade/SKINORA` in [vercel.com/new](https://vercel.com/new).
-2. Configure build settings:
-   - **Root Directory**: `frontend`
-   - **Framework Preset**: `Vite`
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-3. Add Environment Variable:
-   - `VITE_API_URL` = `https://<your-hf-user>-<space-name>.hf.space`
-4. Deploy and copy your `.vercel.app` URL back into your HF Space's `ALLOWED_ORIGINS` variable.
+From the `backend/` directory:
 
-> **Note on HF Spaces Free Tier**: Spaces sleep after 48 hours of inactivity (first load after sleeping takes ~20–30s), and local SQLite (`skinora.db`) resets whenever the Space restarts or rebuilds.
+```bash
+cd backend
+gcloud run deploy skinora-api \
+  --source . \
+  --region asia-south1 \
+  --memory 2Gi \
+  --cpu 1 \
+  --cpu-boost \
+  --min-instances 0 \
+  --allow-unauthenticated
+```
+
+Copy the deployed HTTPS service URL printed at the end (e.g., `https://skinora-api-xxxxxx-el.a.run.app`).
+
+---
+
+## 2. Build & Deploy Frontend (Firebase Hosting)
+
+From the `frontend/` directory, build with `VITE_API_URL` pointing to your live Cloud Run URL and deploy:
+
+### Bash / macOS / Linux
+```bash
+cd frontend
+npm install
+VITE_API_URL=https://skinora-api-xxxxxx-el.a.run.app npm run build
+firebase login
+firebase init hosting   # select your Firebase project; keep public="dist", rewrite=Yes (already in firebase.json)
+firebase deploy --only hosting
+```
+
+### Windows PowerShell
+```powershell
+cd frontend
+npm install
+$env:VITE_API_URL = "https://skinora-api-xxxxxx-el.a.run.app"
+npm run build
+firebase login
+firebase deploy --only hosting
+```
+
+*(Or import `frontend/` into Vercel with `VITE_API_URL` set to your Cloud Run URL.)*
+
+Copy your deployed frontend HTTPS origin (e.g., `https://YOUR_PROJECT.web.app` or `https://YOUR_PROJECT.firebaseapp.com`).
+
+---
+
+## 3. Configure CORS on Cloud Run
+
+Allow your live frontend origin(s) in FastAPI CORS:
+
+```bash
+gcloud run services update skinora-api \
+  --region asia-south1 \
+  --update-env-vars "ALLOWED_ORIGINS=https://YOUR_PROJECT.web.app,https://YOUR_PROJECT.firebaseapp.com"
+```
+
+---
+
+## 4. Smoke-Test the Live Deployment
+
+Replace `<CLOUD_RUN_URL>` with your deployed service URL:
+
+```bash
+# 1. Verify API health & ResNet50 model readiness
+curl -fsS https://<CLOUD_RUN_URL>/api/health
+
+# 2. Verify E4 evaluation dashboard endpoint
+curl -fsS https://<CLOUD_RUN_URL>/api/model-evaluation
+
+# 3. Smoke-test questionnaire + optional photo prediction endpoint
+curl -fsS -X POST https://<CLOUD_RUN_URL>/api/analyze \
+  -F "skin_type=Combination" \
+  -F "age_range=18–25" \
+  -F 'concerns=["Acne & blemishes"]' \
+  -F "sensitivity=Sometimes" \
+  -F "severity=2" \
+  -F "photo=@/path/to/sample.jpg"
+```
+
+> **Note on SQLite (`skinora.db`)**: Cloud Run instances have an ephemeral filesystem, so assessments saved in SQLite persist while an instance is warm and reset on scale-to-zero or new revisions. For permanent storage across restarts, migrate SQLite calls in `backend/app/main.py` to Cloud SQL / Postgres.

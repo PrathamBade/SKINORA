@@ -80,7 +80,7 @@ def _load_model() -> Optional[Tuple[nn.Module, List[str], Dict[str, Any]]]:
 
     try:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        checkpoint = torch.load(resolved_path, map_location=device, weights_only=True)
+        checkpoint = torch.load(resolved_path, map_location="cpu", weights_only=True)
         classes = checkpoint.get("classes", CLASS_NAMES)
         arch = checkpoint.get("architecture", "resnet50").lower()
         state_dict = checkpoint["model_state_dict"]
